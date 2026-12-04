@@ -473,6 +473,7 @@ as $$
   from public.profiles as profile
   where (select auth.uid()) is not null
     and profile.email is not null
+    and profile.role = 'user'
   order by profile.name;
 $$;
 

@@ -48,13 +48,17 @@ Depois abra `http://localhost:8000`. Em produção, publique os ficheiros num al
 
 ## Permissões
 
-- **Utilizador:** entra com nome e palavra-passe, vê e pesquisa a lista partilhada, liga para os números, abre SMS e consulta o seu registo de chamadas.
+- **Utilizador:** entra com nome e palavra-passe, vê e pesquisa a lista partilhada, liga para os números, abre SMS e acompanha os lembretes de chamadas.
 - **Administrador:** pode adicionar, editar e apagar contactos, e promover ou rebaixar contas.
 - As permissões são verificadas também na base de dados através de Row Level Security; esconder botões na página não é a única proteção.
 - Cada contacto tem um ano atribuído e a lista é agrupada do ano mais antigo para o mais recente. Volte a executar `supabase-schema.sql` no SQL Editor para adicionar a coluna; contactos existentes ficam em “Ano por atribuir” até serem editados pelo administrador.
 
 ## Registo e lembretes de chamadas
 
-Ao tocar no ícone do telefone, a tentativa fica associada à conta com sessão iniciada e o telemóvel abre a chamada. O site não consegue detetar se a outra pessoa atendeu; ao voltar ao site, o utilizador expande o contacto, escolhe ✓ ou × e pode guardar observações para essa chamada. O histórico e os lembretes desse contacto aparecem na mesma área expandida. Se escolher ×, a base de dados calcula o lembrete para 15 minutos depois dessa escolha. A caixa antes do contacto é partilhada: ao marcá-la, todos veem a inicial do utilizador que a marcou; desmarcar limpa a indicação, e a marcação seguinte passa a mostrar a nova inicial. Execute a versão atualizada de `supabase-schema.sql` no SQL Editor para ativar a caixa partilhada e atualizar a função que guarda resultados e observações.
+Ao tocar no ícone do telefone, a tentativa fica associada à conta com sessão iniciada e o telemóvel abre a chamada. O site não consegue detetar se a outra pessoa atendeu; ao voltar ao site, o utilizador expande o contacto e pode marcar **Não atendeu**. Cada nova chamada pode ser marcada novamente e cria um novo lembrete para 15 minutos depois. Os lembretes pessoais aparecem no topo da página. Após três chamadas seguidas sem resposta no mesmo contacto (contagem partilhada por todos os utilizadores), aparece também uma sugestão para enviar SMS. A sugestão permanece até alguém clicar em **Já enviei a mensagem**; essa confirmação reinicia a contagem.
+
+O histórico interno remove as chamadas com mais de 30 dias e limpa o resultado mais antigo. A contagem de chamadas sem resposta também recomeça após 30 dias sem novas chamadas, exceto quando há uma sugestão de SMS por confirmar. A limpeza é verificada ao abrir o painel e diariamente enquanto este estiver aberto.
+
+Os botões **Vou** e **Não vou** registam um voto partilhado por contacto e sublinham o cartão a verde ou vermelho. O primeiro utilizador a votar fica como titular: pode alterar ou limpar o próprio voto clicando novamente na opção selecionada e voltar a votar depois; os restantes utilizadores não o podem substituir. No quadradinho da chamada, quem o assinala escolhe também quem realmente ligou; só a pessoa que registou essa marcação pode alterar ou remover essa escolha. Cada contacto tem uma caixa de observações partilhada, que todos os utilizadores podem editar. Estas observações são independentes do histórico e dos lembretes de chamadas. Execute a versão atualizada de `supabase-schema.sql` no SQL Editor para ativar as opções.
 
 Os lembretes são internos ao site: se este estiver fechado à hora marcada, aparecem quando o utilizador voltar a abri-lo. O ícone de mensagem abre a aplicação de SMS do dispositivo, quando suportada.

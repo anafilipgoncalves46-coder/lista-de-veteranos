@@ -179,6 +179,8 @@ h1 span { color: var(--brick); }
   padding: 11px 3px;
   border-bottom: 1px solid #ededed;
 }
+.contact-card.is-going { box-shadow: inset 0 -3px #22863a; }
+.contact-card.is-not-going { box-shadow: inset 0 -3px #b42318; }
 
 .contact-card-row {
   display: flex;
@@ -206,12 +208,14 @@ h1 span { color: var(--brick); }
 .contact-info { min-width: 0; flex: 1; }
 .contact-name { overflow: hidden; margin: 0 0 4px; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .contact-phone { margin: 0; color: var(--muted); font-size: 12px; }
+.contact-called-control { display: flex; flex: 0 0 auto; align-items: center; gap: 7px; }
 .contact-called-marker { position: relative; display: grid; width: 23px; height: 23px; flex: 0 0 23px; place-items: center; cursor: pointer; }
 .contact-called-marker input { position: absolute; width: 22px; height: 22px; margin: 0; opacity: 0; cursor: pointer; }
 .contact-called-marker span { display: grid; width: 22px; height: 22px; place-items: center; border: 1px solid #d8d8d8; border-radius: 6px; background: #fff; color: #fff; font-size: 10px; font-weight: 700; line-height: 1; }
 .contact-called-marker input:checked + span { border-color: var(--brick); background: var(--brick); }
 .contact-called-marker:hover span { border-color: var(--brick); }
 .contact-called-marker input:focus-visible + span { outline: 2px solid var(--brick); outline-offset: 2px; }
+.contact-caller-select { max-width: 138px; min-height: 30px; padding: 0 6px; border: 1px solid #dedede; border-radius: 7px; background: #fff; color: var(--ink); font-size: 10px; }
 .contact-details-toggle { display: block; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .contact-details-toggle:focus-visible { outline: 2px solid var(--brick); outline-offset: 3px; border-radius: 4px; }
 .contact-name-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
@@ -219,13 +223,24 @@ h1 span { color: var(--brick); }
 .contact-expand-icon { display: grid; width: 20px; height: 20px; flex: 0 0 20px; place-items: center; border-radius: 6px; background: #ededed; color: #626262; font-size: 14px; line-height: 1; }
 .contact-details-toggle:hover .contact-expand-icon { background: #e1e1e1; }
 .contact-activity { margin: 11px 0 0 56px; padding-top: 10px; border-top: 1px solid #ededed; }
-.contact-activity-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
-.contact-activity-heading h4 { margin: 0; font-size: 11px; font-weight: 600; }
-.contact-activity-count, .contact-activity-empty { color: var(--muted); font-size: 10px; }
-.contact-activity-count { text-align: right; }
-.contact-activity-empty { margin: 0; line-height: 1.5; }
+.contact-call-outcome { display: flex; align-items: center; gap: 6px; margin: 7px 0; }
+.contact-call-outcome .activity-button { min-height: 31px; padding: 0 9px; }
+.contact-observation-details { margin: 8px 0; }
+.contact-observation-details summary { color: #626262; cursor: pointer; font-size: 10px; font-weight: 600; }
+.contact-observation-editor { margin: 8px 0; }
+.contact-observation-label { display: block; color: #626262; font-size: 10px; font-weight: 600; }
+.contact-observation-input { display: block; width: 100%; min-height: 58px; margin-top: 5px; padding: 9px 10px; resize: vertical; border: 1px solid #e2e2e2; border-radius: 8px; outline: 0; background: #fff; color: var(--ink); font: inherit; font-size: 11px; }
+.contact-observation-input:focus { border-color: #bb755f; box-shadow: 0 0 0 3px rgba(132, 45, 22, .1); }
+.contact-observation-save { margin-bottom: 10px; }
 
 .contact-actions { display: flex; align-items: center; gap: 7px; }
+.contact-vote-control { display: flex; justify-content: flex-end; gap: 6px; padding: 0 3px 8px; }
+.contact-vote-choice { min-height: 30px; padding: 0 10px; border: 1px solid #d8d8d8; border-radius: 8px; background: #fff; color: #626262; font-size: 10px; font-weight: 600; }
+.contact-vote-choice:hover:not(:disabled) { background: #f5f5f5; }
+.contact-vote-choice:disabled { cursor: not-allowed; opacity: .7; }
+.contact-vote-choice.is-selected.is-going { border-color: #22863a; background: #e8f4eb; color: #17652a; }
+.contact-vote-choice.is-selected.is-not-going { border-color: #b42318; background: #fae9e7; color: #8f1d14; }
+.contact-vote-lock { align-self: center; color: var(--muted); font-size: 10px; }
 
 .call-button, .sms-button, .delete-button {
   display: grid;
@@ -317,35 +332,24 @@ h1 span { color: var(--brick); }
 .text-button { padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: white; color: #626262; font-size: 11px; font-weight: 600; }
 .text-button:hover { border-color: #d0d0d0; background: #f8f8f8; }
 .admin-panel { margin-bottom: 18px; }
-.history-item { display: flex; align-items: flex-start; gap: 10px; padding: 11px 0; border-top: 1px solid #ededed; }
-.activity-main { min-width: 0; flex: 1; }
-.activity-meta { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.55; }
-.activity-note { margin: 6px 0 0; color: var(--brick-dark); font-size: 11px; line-height: 1.5; }
 .activity-actions { display: flex; align-items: center; gap: 7px; }
 .activity-button { min-height: 34px; padding: 0 11px; border: 1px solid #dedede; border-radius: 8px; background: #fff; color: #626262; font-size: 10px; font-weight: 600; white-space: nowrap; }
 .activity-button:hover { border-color: #d1a193; background: #fbefeb; }
 .activity-button.primary { border-color: var(--brick); background: var(--brick); color: #fff; }
 .activity-button.primary:hover { background: var(--brick-dark); }
-.history-symbol { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border-radius: 11px; background: var(--brick-soft); color: var(--brick-dark); }
-.history-symbol svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
-.history-title-row { display: flex; min-width: 0; align-items: center; gap: 8px; margin-bottom: 5px; }
-.history-title-row .history-status { margin-top: 0; }
-.call-outcome-control { display: flex; flex: 0 0 auto; align-items: center; gap: 5px; }
-.call-outcome-choice, .call-outcome-mark { display: grid; width: 30px; height: 30px; flex: 0 0 30px; place-items: center; border: 1px solid #d8d8d8; border-radius: 8px; background: #fff; font: inherit; font-size: 16px; font-weight: 700; line-height: 1; }
-.call-outcome-choice { cursor: pointer; }
-.call-outcome-choice:hover { background: #f0f0f0; }
-.call-outcome-choice.is-answered { color: var(--brick); }
-.call-outcome-choice.is-no-answer { color: #555; }
-.call-outcome-mark.is-answered { border-color: var(--brick); background: var(--brick); color: #fff; }
-.call-outcome-mark.is-no-answer { border-color: #d8d8d8; background: #e8e8e8; color: #555; }
-.call-note-input { display: block; width: 100%; min-height: 58px; margin-top: 10px; padding: 9px 10px; resize: vertical; border: 1px solid #e2e2e2; border-radius: 8px; outline: 0; background: #fff; color: var(--ink); font: inherit; font-size: 11px; }
-.call-note-input:focus { border-color: #bb755f; box-shadow: 0 0 0 3px rgba(132, 45, 22, .1); }
-.call-note-input::placeholder { color: #999; }
 .contact-activity .activity-actions { flex-wrap: wrap; margin-top: 8px; }
 .contact-activity .activity-button { min-height: 31px; padding: 0 9px; }
-.history-status { display: inline-block; margin-top: 7px; padding: 4px 7px; border-radius: 20px; background: #ededed; color: #626262; font-size: 9px; font-weight: 600; }
-.history-status.is-answered { background: var(--brick-soft); color: var(--brick-dark); }
-.history-status.is-no-answer { background: #e8e8e8; color: #626262; }
+.call-reminders { margin-bottom: 18px; padding: 18px 22px; border: 1px solid #e9c9bd; border-radius: 15px; background: #fff; }
+.call-reminders h2 { margin: 0 0 10px; font-size: 15px; }
+.call-reminder-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid #ededed; }
+.call-reminder-item:first-child { border-top: 0; }
+.call-reminder-copy { min-width: 0; }
+.call-reminder-title { margin: 0; font-size: 12px; font-weight: 600; }
+.call-reminder-note { margin: 4px 0 0; color: var(--muted); font-size: 10px; line-height: 1.5; }
+.call-reminder-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 7px; }
+.call-reminder-actions .activity-button { min-height: 31px; padding: 0 9px; }
+.call-reminder-actions a.activity-button { display: inline-flex; align-items: center; text-decoration: none; }
+.sms-suggestion { border-top: 1px solid #ededed; }
 
 @media (max-width: 600px) {
   .app { width: min(100% - 32px, 460px); }
@@ -366,12 +370,16 @@ h1 span { color: var(--brick); }
   .add-button { min-height: 38px; padding: 0 12px; }
   .search-box kbd { display: none; }
   .contact-card-row { gap: 10px; }
+  .contact-called-control { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .contact-caller-select { max-width: 105px; font-size: 9px; }
   .avatar { width: 40px; height: 40px; flex-basis: 40px; border-radius: 13px; }
   .contact-activity { margin-left: 50px; }
+  .call-reminders { padding: 15px 16px; }
+  .call-reminder-item { align-items: flex-start; flex-direction: column; }
+  .call-reminder-actions { justify-content: flex-start; }
   .call-button, .sms-button, .delete-button { width: 36px; height: 36px; flex-basis: 36px; }
   .contact-actions { gap: 3px; }
   .footer { padding-top: 15px; font-size: 9px; }
-  .history-item { gap: 9px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -17,9 +17,10 @@ let supabase;
 let currentUser;
 let currentUserName = "";
 let contacts = [];
+let callers = [];
 let callLogs = [];
 let expandedContactIds = new Set();
-let callNoteDrafts = new Map();
+let contactObservationDrafts = new Map();
 
 function show(element, message) {
   if (!element) return;
@@ -231,12 +232,31 @@ async function protectDashboard() {
 
   document.querySelector("#search").addEventListener("input", renderContacts);
   if (page === "admin") setupAdmin();
+  const callersReady = page !== "user" || await refreshCallers();
+  const historyWindowReady = page !== "user" || await refreshCallHistoryWindow();
   await refreshContacts();
   if (page === "user") {
-    await refreshCallHistory();
-    window.setInterval(renderCallActivity, 30_000);
+    if (!callersReady) showPageError("Não foi possível carregar as pessoas que podem ser escolhidas como quem ligou.");
+    if (!historyWindowReady) showPageError("Não foi possível atualizar o histórico para o limite de 30 dias.");
+    await refreshCallHistory(true);
+    window.setInterval(() => {
+      renderCallActivity();
+      renderTopReminders();
+    }, 30_000);
+    window.setInterval(async () => {
+      if (await refreshCallHistoryWindow()) {
+        await refreshContacts();
+        await refreshCallHistory();
+      }
+    }, 24 * 60 * 60 * 1000);
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) refreshCallHistory();
+      if (document.hidden) return;
+      refreshCallHistoryWindow().then((ready) => {
+        if (ready) {
+          refreshContacts();
+          refreshCallHistory();
+        }
+      });
     });
   }
 }
@@ -273,6 +293,8 @@ function renderContacts() {
 
     const card = document.createElement("article");
     card.className = "contact-card";
+    if (contact.attendance_vote === "going") card.classList.add("is-going");
+    if (contact.attendance_vote === "not_going") card.classList.add("is-not-going");
     const row = document.createElement("div");
     row.className = "contact-card-row";
 
@@ -287,22 +309,60 @@ function renderContacts() {
     info.className = "contact-info";
     let calledMarker;
     if (page === "user") {
-      calledMarker = document.createElement("label");
-      calledMarker.className = "contact-called-marker";
+      calledMarker = document.createElement("div");
+      calledMarker.className = "contact-called-control";
+      const markerLabel = document.createElement("label");
+      markerLabel.className = "contact-called-marker";
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
       checkbox.checked = Boolean(contact.called_by_initial);
+      const selectedCaller = callers.find((caller) => caller.id === contact.called_by_person_id);
+      const markLocked = Boolean(
+        contact.called_by_initial &&
+        contact.called_by_user_id !== currentUser.id
+      );
+      checkbox.disabled = markLocked || callers.length === 0;
       checkbox.setAttribute(
         "aria-label",
         contact.called_by_initial
-          ? "Ligação assinalada por " + contact.called_by_initial + ". Desmarcar " + contact.name
+          ? "Ligação assinalada como feita por " + (selectedCaller ? selectedCaller.name : contact.called_by_initial) + ". " +
+            (markLocked ? "Não pode ser alterada por outro utilizador." : "Desmarcar " + contact.name)
           : "Assinalar que ligou a " + contact.name
       );
       const mark = document.createElement("span");
       mark.setAttribute("aria-hidden", "true");
       mark.textContent = contact.called_by_initial || "";
-      calledMarker.append(checkbox, mark);
-      checkbox.addEventListener("change", () => setContactCallMark(contact, checkbox));
+      markerLabel.append(checkbox, mark);
+
+      const callerSelect = document.createElement("select");
+      callerSelect.className = "contact-caller-select";
+      callerSelect.hidden = !contact.called_by_initial;
+      callerSelect.disabled = markLocked || callers.length === 0;
+      callerSelect.setAttribute("aria-label", "Escolher quem ligou a " + contact.name);
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.textContent = "Quem ligou?";
+      callerSelect.append(placeholder);
+      callers.forEach((caller) => {
+        const option = document.createElement("option");
+        option.value = caller.id;
+        option.textContent = caller.name;
+        callerSelect.append(option);
+      });
+      callerSelect.value = contact.called_by_person_id || (contact.called_by_user_id === currentUser.id ? currentUser.id : "");
+      callerSelect.addEventListener("change", () => {
+        if (callerSelect.value) setContactCallMark(contact, true, callerSelect.value, checkbox, callerSelect);
+      });
+      checkbox.addEventListener("change", () => {
+        if (checkbox.checked) {
+          callerSelect.hidden = false;
+          callerSelect.value = contact.called_by_person_id || currentUser.id;
+          setContactCallMark(contact, true, callerSelect.value, checkbox, callerSelect);
+        } else {
+          setContactCallMark(contact, false, null, checkbox, callerSelect);
+        }
+      });
+      calledMarker.append(markerLabel, callerSelect);
     }
 
     const name = document.createElement(page === "user" ? "span" : "p");
@@ -318,7 +378,7 @@ function renderContacts() {
       detailsToggle.className = "contact-details-toggle";
       detailsToggle.setAttribute("aria-controls", "contact-activity-" + contact.id);
       detailsToggle.setAttribute("aria-expanded", String(expandedContactIds.has(contact.id)));
-      detailsToggle.setAttribute("aria-label", "Mostrar chamadas e lembretes de " + contact.name);
+      detailsToggle.setAttribute("aria-label", "Mostrar detalhes do contacto " + contact.name);
       const nameRow = document.createElement("span");
       nameRow.className = "contact-name-row";
       const indicator = document.createElement("span");
@@ -390,6 +450,46 @@ function renderContacts() {
     if (calledMarker) row.append(calledMarker);
     row.append(avatar, info, actions);
     card.append(row);
+    if (page === "admin") card.append(createContactObservationEditor(contact, true));
+    if (page === "user") {
+      const voteControl = document.createElement("div");
+      voteControl.className = "contact-vote-control";
+      voteControl.setAttribute("role", "group");
+      voteControl.setAttribute("aria-label", "Voto sobre " + contact.name);
+      const voteLocked = Boolean(
+        contact.attendance_voted_by &&
+        contact.attendance_voted_by !== currentUser.id
+      );
+      [
+        ["going", "Vou"],
+        ["not_going", "Não vou"]
+      ].forEach(([vote, label]) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "contact-vote-choice";
+        if (contact.attendance_vote === vote) {
+          button.classList.add("is-selected", vote === "going" ? "is-going" : "is-not-going");
+        }
+        button.textContent = label;
+        button.disabled = voteLocked;
+        button.setAttribute("aria-pressed", String(contact.attendance_vote === vote));
+        button.addEventListener("click", () =>
+          setContactAttendanceVote(
+            contact,
+            contact.attendance_vote === vote ? null : vote,
+            voteControl
+          )
+        );
+        voteControl.append(button);
+      });
+      if (voteLocked) {
+        const lockNotice = document.createElement("span");
+        lockNotice.className = "contact-vote-lock";
+        lockNotice.textContent = contact.attendance_vote ? "Voto bloqueado" : "Voto reservado ao titular";
+        voteControl.append(lockNotice);
+      }
+      card.append(voteControl);
+    }
     if (contactActivity) card.append(contactActivity);
     groupList.append(card);
   });
@@ -400,14 +500,17 @@ function renderContacts() {
     : contacts.length + (contacts.length === 1 ? " contacto" : " contactos");
   empty.hidden = contacts.length > 0;
   noResults.hidden = contacts.length === 0 || filtered.length > 0;
-  if (page === "user") renderCallActivity();
+  if (page === "user") {
+    renderCallActivity();
+    renderTopReminders();
+  }
 }
 
 async function refreshContacts() {
   hide(pageError);
   const { data, error } = await supabase
     .from("contacts")
-    .select("id, name, phone, contact_year, called_by_initial")
+    .select("id, name, phone, contact_year, called_by_initial, called_by_user_id, called_by_person_id, attendance_vote, attendance_voted_by, observations, unanswered_call_streak")
     .order("contact_year", { ascending: true, nullsFirst: false })
     .order("name", { ascending: true });
   if (error) {
@@ -417,28 +520,74 @@ async function refreshContacts() {
       ? "Atualização do Supabase necessária"
       : "Não foi possível carregar os contactos";
     showPageError(schemaUpdateRequired
-      ? "Execute o supabase-schema.sql atualizado no Supabase para ativar a marcação partilhada."
+      ? "Execute o supabase-schema.sql atualizado no Supabase para ativar votos, chamadas e observações partilhadas."
       : "Não foi possível carregar os contactos. Tente novamente mais tarde.");
-    return;
+    return false;
   }
   contacts = data;
   renderContacts();
+  return true;
 }
 
-async function setContactCallMark(contact, checkbox) {
-  const previousState = Boolean(contact.called_by_initial);
+async function refreshCallers() {
+  const { data, error } = await supabase.rpc("get_callers");
+  if (error) {
+    console.error("Não foi possível carregar as pessoas para atribuir chamadas.", error);
+    callers = [];
+    return false;
+  }
+  callers = data;
+  return true;
+}
+
+async function refreshCallHistoryWindow() {
+  const { error } = await supabase.rpc("refresh_call_history_window");
+  if (error) {
+    console.error("Não foi possível atualizar o histórico de chamadas.", error);
+    showPageError("Não foi possível atualizar o histórico de chamadas. Execute o supabase-schema.sql atualizado.");
+    return false;
+  }
+  return true;
+}
+
+async function setContactCallMark(contact, isCalled, selectedCallerId, checkbox, callerSelect) {
   checkbox.disabled = true;
+  callerSelect.disabled = true;
   const { error } = await supabase.rpc("set_contact_call_mark", {
     target_contact_id: contact.id,
-    is_called: checkbox.checked
+    is_called: isCalled,
+    selected_caller_id: selectedCallerId
   });
   if (error) {
     console.error("Não foi possível guardar a marcação da chamada.", error);
-    checkbox.checked = previousState;
-    checkbox.disabled = false;
+    await refreshContacts();
     showPageError(error.code === "PGRST202"
-      ? "Execute o supabase-schema.sql atualizado no Supabase para ativar a marcação partilhada."
-      : "Não foi possível guardar a marcação. Tente novamente.");
+      ? "Execute o supabase-schema.sql atualizado no Supabase para ativar a escolha de quem ligou."
+      : error.message.includes("belongs to another user")
+        ? "Esta marcação já pertence a outro utilizador e não pode ser alterada."
+        : "Não foi possível guardar a marcação. Tente novamente.");
+    return;
+  }
+  await refreshContacts();
+}
+
+async function setContactAttendanceVote(contact, vote, voteControl) {
+  hide(pageError);
+  voteControl.querySelectorAll("button").forEach((button) => {
+    button.disabled = true;
+  });
+  const { error } = await supabase.rpc("set_contact_attendance_vote", {
+    target_contact_id: contact.id,
+    new_vote: vote
+  });
+  if (error) {
+    console.error("Não foi possível guardar o voto do contacto.", error);
+    await refreshContacts();
+    showPageError(error.code === "PGRST202"
+      ? "Execute o supabase-schema.sql atualizado no Supabase para ativar os votos."
+      : error.message.includes("belongs to another user")
+        ? "Este contacto já tem o voto de outro utilizador, que não pode ser alterado."
+        : "Não foi possível guardar o voto. Tente novamente.");
     return;
   }
   await refreshContacts();
@@ -463,7 +612,40 @@ function activityButton(label, className, onClick) {
   return button;
 }
 
-async function startCall(contact) {
+function createContactObservationEditor(contact, collapsible = false) {
+  const editor = document.createElement("div");
+  editor.className = "contact-observation-editor";
+  const label = document.createElement("label");
+  label.className = "contact-observation-label";
+  label.textContent = "Observações";
+  const input = document.createElement("textarea");
+  input.className = "contact-observation-input";
+  input.maxLength = 2000;
+  input.placeholder = "Escrever observações sobre " + contact.name;
+  input.setAttribute("aria-label", "Observações sobre " + contact.name);
+  input.value = contactObservationDrafts.has(contact.id)
+    ? contactObservationDrafts.get(contact.id)
+    : contact.observations || "";
+  input.addEventListener("input", () => {
+    contactObservationDrafts.set(contact.id, input.value);
+  });
+  label.append(input);
+  const saveButton = activityButton("Guardar observações", "", () =>
+    setContactObservation(contact.id, input.value, saveButton)
+  );
+  saveButton.classList.add("contact-observation-save");
+  editor.append(label, saveButton);
+
+  if (!collapsible) return editor;
+  const details = document.createElement("details");
+  details.className = "contact-observation-details";
+  const summary = document.createElement("summary");
+  summary.textContent = "Observações";
+  details.append(summary, editor);
+  return details;
+}
+
+async function startCall(contact, reminderId = null) {
   hide(pageError);
   const contactId = typeof contact.contact_name === "string" ? contact.contact_id : contact.id;
   const contactName = contact.contact_name || contact.name;
@@ -486,29 +668,43 @@ async function startCall(contact) {
 
   callLogs.unshift(data);
   if (data.contact_id) expandedContactIds.add(data.contact_id);
+  if (reminderId) {
+    await completeReminder(reminderId, false);
+  }
   renderCallActivity();
+  renderTopReminders();
   window.location.href = "tel:" + contact.phone.replace(/[^\d+]/g, "");
 }
 
-async function refreshCallHistory() {
+async function refreshCallHistory(expandPendingCalls = false) {
+  const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
   const { data, error } = await supabase
     .from("call_logs")
     .select("id, user_id, contact_id, contact_name, phone, attempted_at, outcome, reminder_at, reminder_completed_at, note")
+    .gte("attempted_at", cutoff)
     .order("attempted_at", { ascending: false });
 
   if (error) {
     console.error("Não foi possível carregar o registo de chamadas.", error);
     showPageError("Não foi possível carregar o registo de chamadas. Tente novamente.");
-    return;
+    return false;
   }
 
   callLogs = data;
+  if (expandPendingCalls) {
+    callLogs.forEach((log) => {
+      if (log.outcome === "calling" && log.contact_id) expandedContactIds.add(log.contact_id);
+    });
+  }
   renderCallActivity();
+  renderTopReminders();
+  return true;
 }
 
 function renderCallActivity() {
   if (page !== "user") return;
   const now = Date.now();
+  const historyCutoff = now - 30 * 24 * 60 * 60 * 1000;
   document.querySelectorAll(".contact-activity").forEach((activity) => {
     const contactId = activity.dataset.contactId;
     const expanded = expandedContactIds.has(contactId);
@@ -517,157 +713,145 @@ function renderCallActivity() {
     const contactName = toggle.querySelector(".contact-name").textContent;
     activity.hidden = !expanded;
     toggle.setAttribute("aria-expanded", String(expanded));
-    toggle.setAttribute("aria-label", (expanded ? "Ocultar" : "Mostrar") + " chamadas e lembretes de " + contactName);
+    toggle.setAttribute("aria-label", (expanded ? "Ocultar" : "Mostrar") + " detalhes do contacto " + contactName);
     indicator.textContent = expanded ? "−" : "+";
     if (!expanded) return;
 
-    const contactLogs = callLogs.filter((log) => log.contact_id === contactId);
-    const pendingReminders = contactLogs.filter((log) => log.outcome === "no_answer" && !log.reminder_completed_at);
-    const heading = document.createElement("div");
-    heading.className = "contact-activity-heading";
-    const title = document.createElement("h4");
-    title.textContent = "Chamadas e lembretes";
-    const count = document.createElement("span");
-    count.className = "contact-activity-count";
-    count.textContent = contactLogs.length + (contactLogs.length === 1 ? " chamada" : " chamadas");
-    if (pendingReminders.length > 0) {
-      count.textContent += " · " + pendingReminders.length + (pendingReminders.length === 1 ? " lembrete" : " lembretes");
-    }
-    heading.append(title, count);
-    activity.replaceChildren(heading);
+    const contactLogs = callLogs.filter((log) =>
+      log.contact_id === contactId && new Date(log.attempted_at).getTime() >= historyCutoff
+    );
+    activity.replaceChildren();
 
-    if (contactLogs.length === 0) {
-      const empty = document.createElement("p");
-      empty.className = "contact-activity-empty";
-      empty.textContent = "Ainda não há chamadas registadas para este contacto.";
-      activity.append(empty);
-      return;
-    }
-
-    contactLogs.forEach((log) => {
-      const item = document.createElement("article");
-      item.className = "history-item";
-      const symbol = document.createElement("span");
-      symbol.className = "history-symbol";
-      symbol.setAttribute("aria-hidden", "true");
-      symbol.innerHTML = '<svg viewBox="0 0 24 24"><path d="M7.2 3.5 4.8 4.7a2 2 0 0 0-1 2.2c1.4 6.7 6.6 11.9 13.3 13.3a2 2 0 0 0 2.2-1l1.2-2.4-4.1-2.3-2 2a14 14 0 0 1-5.9-5.9l2-2-2.3-4.1Z"></path></svg>';
-
-      const main = document.createElement("div");
-      main.className = "activity-main";
-      const titleRow = document.createElement("div");
-      titleRow.className = "history-title-row";
+    const contact = contacts.find((item) => item.id === contactId);
+    if (contact) {
+      activity.append(createContactObservationEditor(contact));
       const outcomeControl = document.createElement("div");
-      outcomeControl.className = "call-outcome-control";
-      let noteInput;
-      if (log.outcome === "calling") {
-        outcomeControl.classList.add("call-outcome-choices");
-        noteInput = document.createElement("textarea");
-        noteInput.className = "call-note-input";
-        noteInput.rows = 2;
-        noteInput.maxLength = 1000;
-        noteInput.value = callNoteDrafts.get(log.id) || "";
-        noteInput.placeholder = "Observações desta chamada (opcional)";
-        noteInput.setAttribute("aria-label", "Observações da chamada a " + log.contact_name);
-        noteInput.addEventListener("input", () => callNoteDrafts.set(log.id, noteInput.value));
-
-        const answered = document.createElement("button");
-        answered.type = "button";
-        answered.className = "call-outcome-choice is-answered";
-        answered.textContent = "✓";
-        answered.title = "Atendeu";
-        answered.setAttribute("aria-label", "Marcar chamada a " + log.contact_name + " como atendida");
-        answered.addEventListener("click", () => setCallOutcome(log.id, "answered", noteInput.value));
-
-        const noAnswer = document.createElement("button");
-        noAnswer.type = "button";
-        noAnswer.className = "call-outcome-choice is-no-answer";
-        noAnswer.textContent = "×";
-        noAnswer.title = "Não atendeu";
-        noAnswer.setAttribute("aria-label", "Marcar chamada a " + log.contact_name + " como não atendida");
-        noAnswer.addEventListener("click", () => setCallOutcome(log.id, "no_answer", noteInput.value));
-        outcomeControl.append(answered, noAnswer);
-      } else {
-        const mark = document.createElement("span");
-        mark.className = "call-outcome-mark " + (log.outcome === "answered" ? "is-answered" : "is-no-answer");
-        mark.textContent = log.outcome === "answered" ? "✓" : "×";
-        mark.setAttribute("aria-label", log.outcome === "answered" ? "Atendida" : "Não atendeu");
-        outcomeControl.append(mark);
+      outcomeControl.className = "contact-call-outcome";
+      if (contactLogs.some((log) => log.outcome === "calling")) {
+        const noAnswer = activityButton("Não atendeu", "", () =>
+          setContactCallOutcome(contact.id, "no_answer", outcomeControl)
+        );
+        outcomeControl.append(noAnswer);
       }
-
-      const status = document.createElement("span");
-      status.className = "history-status";
-      const reminderDue = log.outcome === "no_answer" && new Date(log.reminder_at).getTime() <= now;
-      status.textContent = log.outcome === "answered"
-        ? "Atendida"
-        : log.outcome === "no_answer"
-          ? log.reminder_completed_at
-            ? "Não atendeu · lembrete concluído"
-            : reminderDue
-              ? "Não atendeu · lembrete pronto"
-              : "Não atendeu · lembrete pendente"
-          : "Indique se atendeu";
-      if (log.outcome === "answered") status.classList.add("is-answered");
-      if (log.outcome === "no_answer") status.classList.add("is-no-answer");
-      titleRow.append(outcomeControl, status);
-
-      const meta = document.createElement("p");
-      meta.className = "activity-meta";
-      meta.textContent = formatDateTime(log.attempted_at) + " · " + currentUserName;
-      main.append(titleRow, meta);
-
-      if (log.outcome === "no_answer") {
-        const note = document.createElement("p");
-        note.className = "activity-note";
-        const reminderText = log.reminder_completed_at
-          ? "Lembrete concluído"
-          : reminderDue
-            ? "Já pode voltar a ligar"
-            : "Lembrete para " + formatDateTime(log.reminder_at);
-        note.textContent = "Obs.: " + (log.note || "Não atendeu. Voltar a ligar.") + " · " + reminderText;
-        main.append(note);
-
-        if (!log.reminder_completed_at) {
-          const actions = document.createElement("div");
-          actions.className = "activity-actions";
-          actions.append(
-            activityButton("Ligar novamente", "primary", () => startCall(log)),
-            activityButton("Concluir lembrete", "", () => completeReminder(log.id))
-          );
-          main.append(actions);
-        }
-      }
-
-      if (log.outcome === "answered" && log.note && log.note !== "Chamada atendida.") {
-        const note = document.createElement("p");
-        note.className = "activity-note";
-        note.textContent = "Obs.: " + log.note;
-        main.append(note);
-      }
-      if (noteInput) main.append(noteInput);
-
-      item.append(symbol, main);
-      activity.append(item);
-    });
+      if (outcomeControl.childElementCount > 0) activity.append(outcomeControl);
+    }
   });
 }
 
-async function setCallOutcome(callId, outcome, note = "") {
+function renderTopReminders() {
+  const panel = document.querySelector("#call-reminders");
+  const list = document.querySelector("#call-reminder-list");
+  if (!panel || !list) return;
+
+  const now = Date.now();
+  list.replaceChildren();
+  callLogs
+    .filter((log) => log.outcome === "no_answer" && !log.reminder_completed_at)
+    .sort((a, b) => new Date(a.reminder_at) - new Date(b.reminder_at))
+    .forEach((log) => {
+      const item = document.createElement("article");
+      item.className = "call-reminder-item";
+      const copy = document.createElement("div");
+      copy.className = "call-reminder-copy";
+      const title = document.createElement("p");
+      title.className = "call-reminder-title";
+      title.textContent = log.contact_name;
+      const note = document.createElement("p");
+      note.className = "call-reminder-note";
+      note.textContent = new Date(log.reminder_at).getTime() <= now
+        ? "Já pode ligar novamente"
+        : "Lembrete para " + formatDateTime(log.reminder_at);
+      copy.append(title, note);
+
+      const actions = document.createElement("div");
+      actions.className = "call-reminder-actions";
+      actions.append(
+        activityButton("Ligar novamente", "primary", () => startCall(log, log.id)),
+        activityButton("Concluir lembrete", "", () => completeReminder(log.id))
+      );
+      item.append(copy, actions);
+      list.append(item);
+    });
+
+  contacts
+    .filter((contact) => contact.unanswered_call_streak >= 3)
+    .forEach((contact) => {
+      const item = document.createElement("article");
+      item.className = "call-reminder-item sms-suggestion";
+      const copy = document.createElement("div");
+      copy.className = "call-reminder-copy";
+      const title = document.createElement("p");
+      title.className = "call-reminder-title";
+      title.textContent = contact.name;
+      const note = document.createElement("p");
+      note.className = "call-reminder-note";
+      note.textContent = "3 chamadas seguidas sem resposta. Sugerimos enviar uma mensagem.";
+      copy.append(title, note);
+
+      const actions = document.createElement("div");
+      actions.className = "call-reminder-actions";
+      const sms = document.createElement("a");
+      sms.className = "activity-button primary";
+      sms.href = "sms:" + contact.phone.replace(/[^\d+]/g, "");
+      sms.textContent = "Enviar SMS";
+      const acknowledged = activityButton("Já enviei a mensagem", "", () =>
+        acknowledgeSmsSuggestion(contact.id, acknowledged)
+      );
+      actions.append(sms, acknowledged);
+      item.append(copy, actions);
+      list.append(item);
+    });
+
+  panel.hidden = list.childElementCount === 0;
+}
+
+async function setContactObservation(contactId, observations, button) {
   hide(pageError);
-  const { error } = await supabase.rpc("set_call_outcome", {
-    target_call_id: callId,
-    call_outcome: outcome,
-    call_note: note.trim()
+  button.disabled = true;
+  const { error } = await supabase.rpc("set_contact_observation", {
+    target_contact_id: contactId,
+    contact_observation: observations
+  });
+  if (error) {
+    console.error("Não foi possível guardar as observações do contacto.", error);
+    button.disabled = false;
+    showPageError(error.code === "PGRST202"
+      ? "Execute o supabase-schema.sql atualizado no Supabase para ativar as observações."
+      : "Não foi possível guardar as observações. Tente novamente.");
+    return;
+  }
+  if (contactObservationDrafts.get(contactId) === observations) {
+    contactObservationDrafts.delete(contactId);
+  }
+  if (await refreshContacts()) showPageNotice("Observações guardadas.");
+}
+
+async function setContactCallOutcome(contactId, outcome, outcomeControl) {
+  hide(pageError);
+  outcomeControl.querySelectorAll("button").forEach((button) => {
+    button.disabled = true;
+  });
+  const { error } = await supabase.rpc("set_contact_call_outcome", {
+    target_contact_id: contactId,
+    call_outcome: outcome
   });
   if (error) {
     console.error("Não foi possível guardar o resultado da chamada.", error);
-    showPageError("Não foi possível guardar o resultado da chamada. Tente novamente.");
+    outcomeControl.querySelectorAll("button").forEach((button) => {
+      button.disabled = false;
+    });
+    showPageError(error.code === "PGRST202"
+      ? "Execute o supabase-schema.sql atualizado para ativar os lembretes de chamadas."
+      : error.message.includes("Call not found")
+        ? "Não foi encontrada uma chamada pendente para registar."
+        : "Não foi possível guardar que não atendeu. Tente novamente.");
     return;
   }
-  callNoteDrafts.delete(callId);
-  await refreshCallHistory();
+  if (!await refreshCallHistory()) return;
+  await refreshContacts();
 }
 
-async function completeReminder(callId) {
+async function completeReminder(callId, showNotice = true) {
   hide(pageError);
   const { error } = await supabase.rpc("complete_call_reminder", {
     target_call_id: callId
@@ -675,10 +859,28 @@ async function completeReminder(callId) {
   if (error) {
     console.error("Não foi possível concluir o lembrete.", error);
     showPageError("Não foi possível concluir o lembrete. Tente novamente.");
+    return false;
+  }
+  if (!await refreshCallHistory()) return false;
+  if (showNotice) showPageNotice("Lembrete concluído.");
+  return true;
+}
+
+async function acknowledgeSmsSuggestion(contactId, button) {
+  hide(pageError);
+  button.disabled = true;
+  const { error } = await supabase.rpc("acknowledge_contact_sms_suggestion", {
+    target_contact_id: contactId
+  });
+  if (error) {
+    console.error("Não foi possível dispensar a sugestão de SMS.", error);
+    button.disabled = false;
+    showPageError(error.code === "PGRST202"
+      ? "Execute o supabase-schema.sql atualizado para ativar as sugestões de SMS."
+      : "Não foi possível registar que a mensagem foi enviada. Tente novamente.");
     return;
   }
-  await refreshCallHistory();
-  showPageNotice("Lembrete concluído.");
+  if (await refreshContacts()) showPageNotice("Sugestão de mensagem concluída.");
 }
 
 function setupAdmin() {

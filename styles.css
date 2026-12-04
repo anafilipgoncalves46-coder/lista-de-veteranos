@@ -358,28 +358,36 @@ h1 span { color: var(--brick); }
   .header-actions { gap: 6px; }
   .header-actions .topbar-label { display: none; }
   .role-badge { padding: 6px 7px; font-size: 9px; }
-  .text-button { padding: 7px 8px; font-size: 10px; }
+  .text-button { min-height: 40px; padding: 7px 8px; font-size: 10px; }
   .intro { padding: 49px 0 30px; }
   .login-intro { padding-top: 43px; }
   h1 { font-size: clamp(35px, 10vw, 43px); letter-spacing: -2px; }
   .intro-copy { max-width: 300px; margin: 0 auto; font-size: 13px; line-height: 1.6; }
   .contacts-panel { min-height: 320px; padding: 23px 18px 20px; border-radius: 15px; }
   .auth-panel { padding: 28px 24px 26px; }
+  .auth-form input, .contact-form input, .search-box input, .contact-observation-input { font-size: 16px; }
   .section-heading { margin-bottom: 19px; }
   .section-heading h2 { font-size: 16px; }
-  .add-button { min-height: 38px; padding: 0 12px; }
+  .add-button { min-height: 44px; padding: 0 12px; }
   .search-box kbd { display: none; }
-  .contact-card-row { gap: 10px; }
-  .contact-called-control { flex-direction: column; align-items: flex-start; gap: 4px; }
-  .contact-caller-select { max-width: 105px; font-size: 9px; }
+  .contact-card-row { flex-wrap: wrap; gap: 8px; }
+  .contact-info { flex: 1 1 90px; }
+  .contact-called-control { max-width: 92px; flex-direction: column; align-items: flex-start; gap: 4px; }
+  .contact-caller-select { width: 92px; max-width: 92px; min-height: 40px; font-size: 12px; }
+  .contact-called-marker { width: 30px; height: 30px; }
+  .contact-called-marker input, .contact-called-marker span { width: 28px; height: 28px; }
   .avatar { width: 40px; height: 40px; flex-basis: 40px; border-radius: 13px; }
   .contact-activity { margin-left: 50px; }
+  .contact-actions { flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-left: auto; }
+  .call-button, .sms-button, .delete-button { width: 40px; height: 40px; flex-basis: 40px; }
+  .contact-vote-control { gap: 8px; }
+  .contact-vote-choice { min-height: 40px; padding: 0 12px; font-size: 12px; }
+  .contact-activity .activity-button, .call-reminder-actions .activity-button, .contact-observation-save, .empty-add { min-height: 40px; font-size: 12px; }
+  .close-form { width: 40px; height: 40px; }
   .call-reminders { padding: 15px 16px; }
   .call-reminder-item { align-items: flex-start; flex-direction: column; }
   .call-reminder-actions { justify-content: flex-start; }
-  .call-button, .sms-button, .delete-button { width: 36px; height: 36px; flex-basis: 36px; }
-  .contact-actions { gap: 3px; }
-  .footer { padding-top: 15px; font-size: 9px; }
+  .footer { flex-wrap: wrap; padding-top: 15px; font-size: 9px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
